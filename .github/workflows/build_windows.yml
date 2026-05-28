@@ -3,7 +3,7 @@ name: Build Windows EXE
 on:
   push:
     branches: [main, master]
-  workflow_dispatch:  # 允許手動觸發
+  workflow_dispatch:
 
 jobs:
   build:
@@ -29,27 +29,31 @@ jobs:
           pip install google-genai>=1.0.0
           pip install openpyxl>=3.1.0
           pip install xlrd>=2.0.0
+          pip install certifi httpx httpcore anyio
 
       - name: Build EXE with PyInstaller
         run: |
           pyinstaller --noconfirm --onefile --windowed `
             --name "中文翻譯工具" `
-            --hidden-import=fitz `
-            --hidden-import=fitz._fitz `
-            --hidden-import=docx `
-            --hidden-import=pptx `
-            --hidden-import=openai `
-            --hidden-import=google.genai `
-            --hidden-import=google.auth `
-            --hidden-import=openpyxl `
-            --hidden-import=xlrd `
+            --collect-all fitz `
+            --collect-all docx `
+            --collect-all pptx `
+            --collect-all openai `
+            --collect-all google.genai `
+            --collect-all google.auth `
+            --collect-all openpyxl `
+            --collect-all xlrd `
+            --collect-all httpx `
+            --collect-all httpcore `
+            --collect-all certifi `
+            --collect-all anyio `
             --hidden-import=tkinter `
             --hidden-import=tkinter.ttk `
             --hidden-import=tkinter.filedialog `
             --hidden-import=tkinter.messagebox `
-            --collect-all=fitz `
-            --collect-all=google.genai `
-            --collect-all=openai `
+            --hidden-import=xml.etree.ElementTree `
+            --hidden-import=zipfile `
+            --hidden-import=email.mime.multipart `
             main.py
 
       - name: Upload EXE artifact
