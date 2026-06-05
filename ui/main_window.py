@@ -10,7 +10,7 @@ from ui.settings_dialog import SettingsDialog
 from ui.glossary_dialog import GlossaryDialog
 from ui.find_replace_dialog import FindReplaceDialog
 
-LANG_OPTIONS = [("俄文", "ru"), ("英文", "en")]
+LANG_OPTIONS = [("俄文", "ru"), ("英文", "en"), ("韓文", "ko"), ("土耳其文", "tr"), ("南非語", "af"), ("葡萄牙文", "pt")]
 DISPLAY_REFRESH_EVERY = 5
 
 
@@ -400,8 +400,34 @@ class MainWindow(tk.Tk):
                     self.right_text.mark_unset(name)
 
             filename = os.path.basename(path)
-            self._set_status(f"已載入：{filename}｜共 {len(segments)} 段文字")
+            body_count = sum(1 for s in segments if s.meta.get("type") == "docx")
+            tbl_count = sum(1 for s in segments if s.meta.get("type") == "docx_table")
+            other_count = len(segments) - body_count - tbl_count
+            self._set_status(f"已載入：{filename}｜共 {len(segments)} 段（正文 {body_count}，表格 {tbl_count}）")
             self.title(f"中文翻譯工具 — {filename}")
+
+            # 顯示讀取結果
+            ext = os.path.splitext(path)[1].lower()
+            if ext in (".docx", ".doc"):
+                # 前 15 個正文段落
+                body_segs = [s for s in segments if s.meta.get("type") == "docx"]
+                body_lines = [f"[B{i+1:3d}] {s.text[:35]}" for i, s in enumerate(body_segs[:15])]
+                # 前 15 個表格段落
+                tbl_segs = [s for s in segments if s.meta.get("type") == "docx_table"]
+                tbl_lines = [
+                    f"[T{i+1:3d}] tbl={s.meta['tbl']} r={s.meta['row']} c={s.meta['col']}  {s.text[:25]}"
+                    for i, s in enumerate(tbl_segs[:15])
+                ]
+                if tbl_count == 0:
+                    warning = "\n\n⚠️ 警告：未讀取到任何表格段落！"
+                    tbl_section = warning
+                else:
+                    tbl_section = "\n\n── 前 15 個表格段落 ──\n" + "\n".join(tbl_lines)
+                messagebox.showinfo(
+                    "載入結果",
+                    f"共 {len(segments)} 段｜正文 {body_count}｜表格 {tbl_count}\n\n── 前 15 個正文段落 ──\n" + "\n".join(body_lines) + tbl_section,
+                    parent=self,
+                )
         except Exception as exc:
             messagebox.showerror("載入失敗", str(exc))
             self._set_status("載入失敗")
@@ -474,6 +500,11 @@ class MainWindow(tk.Tk):
                 self._pause_event.wait()
                 if self._stop_event.is_set():
                     break
+
+                seg_type = self._segments[i].meta.get("type", "")
+                type_label = "表格" if "table" in seg_type else "正文"
+                self.after(0, lambda ii=i, tl=type_label: self._set_status(
+                    f"翻譯中… 第 {ii+1}/{total} 段（{tl}）：{self._segments[ii].text[:20]}"))
 
                 try:
                     tr = translate_one(self._segments[i].text, lang, api)
@@ -558,7 +589,7 @@ class QuickGlossaryDialog(tk.Toplevel):
         frame.pack(fill="both", expand=True)
 
         ttk.Label(frame, text="目標語言：").grid(row=0, column=0, sticky="w", pady=4)
-        lang_labels = {"ru": "俄文 (ru)", "en": "英文 (en)"}
+        lang_labels = {"ru": "俄文 (ru)", "en": "英文 (en)", "ko": "韓文 (ko)", "tr": "土耳其文 (tr)", "af": "南非語 (af)", "pt": "葡萄牙文 (pt)"}
         ttk.Label(frame, text=lang_labels.get(lang, lang)).grid(row=0, column=1, sticky="w")
 
         ttk.Label(frame, text="原文（中文）：").grid(row=1, column=0, sticky="w", pady=4)

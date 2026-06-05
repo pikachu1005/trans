@@ -107,42 +107,78 @@ def save_pdf(original_path: str, segments: list[Segment], translations: list[str
 # ─────────────────────────── DOCX / DOC ────────────────────────────
 
 def _doc_to_docx(path: str, tmpdir: str) -> str:
-    """Convert .doc to .docx. Tries textutil (macOS built-in) → LibreOffice → antiword."""
-    import subprocess, shutil
+    """把舊 .doc 轉成 .docx。跨平台：Windows 用 COM 叫 Word(台灣Office)→WPS(大陸)；
+    macOS 用 textutil；再退 LibreOffice（Mac/Win 路徑都試）→ antiword。"""
+    import subprocess, shutil, sys
 
     base = os.path.splitext(os.path.basename(path))[0]
-    out_docx = os.path.join(tmpdir, base + ".docx")
+    abspath = os.path.abspath(path)
+    out_docx = os.path.abspath(os.path.join(tmpdir, base + ".docx"))
 
-    # ── 1. macOS 內建 textutil（最優先，不需額外安裝）──
+    # ── Windows：COM 自動化叫 Word / WPS 轉檔（依序：MS Word → WPS）──
+    if sys.platform.startswith("win"):
+        try:
+            import pythoncom
+            import win32com.client as win32  # pywin32
+            pythoncom.CoInitialize()
+            try:
+                for progid in ("Word.Application", "kwps.Application", "wps.Application"):
+                    try:
+                        app = win32.Dispatch(progid)
+                    except Exception:
+                        continue
+                    try:
+                        try: app.Visible = False
+                        except Exception: pass
+                        try: app.DisplayAlerts = 0
+                        except Exception: pass
+                        doc = app.Documents.Open(abspath)
+                        doc.SaveAs(out_docx, FileFormat=16)   # 16 = wdFormatXMLDocument(.docx)
+                        doc.Close(False)
+                        app.Quit()
+                        if os.path.exists(out_docx):
+                            return out_docx
+                    except Exception:
+                        try: app.Quit()
+                        except Exception: pass
+            finally:
+                try: pythoncom.CoUninitialize()
+                except Exception: pass
+        except Exception:
+            pass   # 沒裝 pywin32 / 沒裝 Word/WPS → 往下試別的
+
+    # ── macOS 內建 textutil ──
     textutil = shutil.which("textutil")
     if textutil:
         r = subprocess.run(
-            [textutil, "-convert", "docx", path, "-output", out_docx],
+            [textutil, "-convert", "docx", abspath, "-output", out_docx],
             capture_output=True, timeout=30,
         )
         if r.returncode == 0 and os.path.exists(out_docx):
             return out_docx
 
-    # ── 2. LibreOffice ──
+    # ── LibreOffice（macOS / Windows / Linux 路徑都試）──
     lo_candidates = [
         "/Applications/LibreOffice.app/Contents/MacOS/soffice",
+        r"C:\Program Files\LibreOffice\program\soffice.exe",
+        r"C:\Program Files (x86)\LibreOffice\program\soffice.exe",
         shutil.which("soffice") or "",
         shutil.which("libreoffice") or "",
     ]
     lo_bin = next((p for p in lo_candidates if p and os.path.exists(p)), None)
     if lo_bin:
         r = subprocess.run(
-            [lo_bin, "--headless", "--convert-to", "docx", "--outdir", tmpdir, path],
+            [lo_bin, "--headless", "--convert-to", "docx", "--outdir", tmpdir, abspath],
             capture_output=True, timeout=60,
         )
         converted = os.path.join(tmpdir, base + ".docx")
         if r.returncode == 0 and os.path.exists(converted):
             return converted
 
-    # ── 3. antiword（僅能提取純文字）──
+    # ── antiword（僅能提取純文字）──
     antiword = shutil.which("antiword")
     if antiword:
-        r = subprocess.run([antiword, path], capture_output=True, timeout=30)
+        r = subprocess.run([antiword, abspath], capture_output=True, timeout=30)
         if r.returncode == 0:
             txt_path = os.path.join(tmpdir, base + ".txt")
             with open(txt_path, "wb") as f:
@@ -150,11 +186,10 @@ def _doc_to_docx(path: str, tmpdir: str) -> str:
             return _txt_to_fake_docx(txt_path, out_docx)
 
     raise ValueError(
-        "無法開啟 .doc 檔案。\n\n"
-        "請選擇以下其中一個解決方法：\n"
-        "  ① 用 WPS Office 將檔案另存為 .docx 格式後再開啟\n"
-        "  ② 安裝 LibreOffice（免費）並重試\n"
-        "  ③ 執行：brew install antiword"
+        "無法開啟 .doc 檔案。請任選一個方式：\n"
+        "  ① 用 Word（台灣 Office）或 WPS（大陸）開啟，另存為 .docx 再開\n"
+        "  ② 安裝 LibreOffice（免費）後重試\n"
+        "  ③ Windows 裝了 Word/WPS 時本工具會自動轉檔（需 pip install pywin32）"
     )
 
 
@@ -267,15 +302,31 @@ def save_docx(original_path: str, segments: list[Segment], translations: list[st
 
 
 def _replace_paragraph_text(para, new_text: str):
-    """Replace paragraph text while preserving the formatting of the first run."""
-    if not para.runs:
-        para.text = new_text
-        return
-    # Keep first run's formatting, clear the rest
-    first_run = para.runs[0]
-    first_run.text = new_text
-    for run in para.runs[1:]:
-        run.text = ""
+    """Replace all paragraph content with new_text, preserving paragraph and first-run formatting."""
+    from copy import deepcopy
+    from docx.oxml.ns import qn
+    p = para._p
+    pPr = p.find(qn('w:pPr'))
+
+    # Save first run's character properties before clearing
+    first_r = p.find(qn('w:r'))
+    rPr = deepcopy(first_r.find(qn('w:rPr'))) if first_r is not None else None
+
+    # Remove ALL content except paragraph properties (clears runs, SDT, hyperlinks, etc.)
+    for child in list(p):
+        if child is not pPr:
+            p.remove(child)
+
+    # Build fresh run with translation
+    from lxml import etree
+    W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+    r = etree.SubElement(p, f'{{{W}}}r')
+    if rPr is not None:
+        r.append(rPr)
+    t = etree.SubElement(r, f'{{{W}}}t')
+    t.text = new_text
+    if new_text != new_text.strip() or '  ' in new_text:
+        t.set('{http://www.w3.org/XML/1998/namespace}space', 'preserve')
 
 
 # ─────────────────────────── PPTX ────────────────────────────

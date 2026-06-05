@@ -31,7 +31,7 @@ echo.
 
 :: 安裝所有套件
 echo [2/2] 安裝必要套件（約需 2-5 分鐘）...
-pip install PyMuPDF>=1.23.0 python-docx>=1.1.0 python-pptx>=0.6.23 openai>=1.0.0 "google-genai>=1.0.0" openpyxl>=3.1.0 xlrd>=2.0.0
+pip install PyMuPDF>=1.23.0 python-docx>=1.1.0 python-pptx>=0.6.23 openai>=1.0.0 "google-genai>=1.0.0" openpyxl>=3.1.0 xlrd>=2.0.0 pywin32>=305
 if errorlevel 1 (
     echo.
     echo [錯誤] 套件安裝失敗，請確認網路連線後重試。

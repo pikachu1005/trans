@@ -9,6 +9,10 @@ SETTINGS_FILE = os.path.join(os.path.expanduser("~"), ".translator_app", "settin
 LANG_NAMES = {
     "ru": "Russian",
     "en": "English",
+    "ko": "Korean",
+    "tr": "Turkish",
+    "af": "Afrikaans",
+    "pt": "Portuguese",
 }
 
 

@@ -5,3 +5,4 @@ openai>=1.0.0
 google-genai>=1.0.0
 openpyxl>=3.1.0
 xlrd>=2.0.0
+pywin32>=305; sys_platform == "win32"
