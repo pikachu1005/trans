@@ -2,14 +2,21 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 from core.glossary import load_glossary, save_glossary
 
-LANG_OPTIONS = [("俄文 (ru)", "ru"), ("英文 (en)", "en")]
+LANG_OPTIONS = [
+    ("俄文 (ru)", "ru"),
+    ("英文 (en)", "en"),
+    ("韓文 (ko)", "ko"),
+    ("土耳其文 (tr)", "tr"),
+    ("南非語 (af)", "af"),
+    ("葡萄牙文 (pt)", "pt"),
+]
 
 
 class GlossaryDialog(tk.Toplevel):
     def __init__(self, parent, current_lang: str = "ru"):
         super().__init__(parent)
         self.title("自訂詞彙表")
-        self.geometry("680x480")
+        self.geometry("760x480")
         self.grab_set()
 
         self._lang = current_lang
